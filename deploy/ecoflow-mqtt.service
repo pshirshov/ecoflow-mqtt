@@ -1,0 +1,17 @@
+[Unit]
+Description=EcoFlow Delta 3 Plus -> MQTT bridge
+After=network.target mosquitto.service bluetooth.service ecoflow-btup.service
+Wants=mosquitto.service ecoflow-btup.service
+Requires=ecoflow-btup.service
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user/ecoflow-mqtt
+# console script installed by `uv sync` into the project venv
+ExecStart=/home/user/ecoflow-mqtt/.venv/bin/ecoflow-mqtt --config /home/user/ecoflow-mqtt/config.json
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

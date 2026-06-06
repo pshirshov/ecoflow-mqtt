@@ -1,0 +1,13 @@
+[Unit]
+Description=Bring up Bluetooth adapter for the EcoFlow bridge
+Wants=bluetooth.service
+After=bluetooth.service
+Before=ecoflow-mqtt.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/ecoflow-btup.sh
+
+[Install]
+WantedBy=multi-user.target

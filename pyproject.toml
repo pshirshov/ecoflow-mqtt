@@ -1,0 +1,50 @@
+[project]
+name = "ecoflow-mqtt"
+version = "0.1.0"
+description = "Stream EcoFlow Delta 3 Plus readings to MQTT over Bluetooth LE, fully offline."
+readme = "README.md"
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "src/ecoflow_mqtt/eflib/LICENSE"]
+authors = [{ name = "Pavel Shirshov", email = "pavel@7mind.io" }]
+keywords = ["ecoflow", "mqtt", "bluetooth", "ble", "home-assistant", "delta-3-plus"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: No Input/Output (Daemon)",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+]
+
+dependencies = [
+    "bleak>=0.22",
+    "bleak-retry-connector>=3.5",
+    "ecdsa>=0.19",
+    "crc>=7.1",
+    "pycryptodome>=3.23",
+    "protobuf>=6.30,<7",
+    "paho-mqtt>=2.1",
+    "aiohttp>=3.10",
+]
+
+[project.urls]
+Homepage = "https://github.com/7mind/ecoflow-mqtt"
+Issues = "https://github.com/7mind/ecoflow-mqtt/issues"
+
+[project.scripts]
+ecoflow-mqtt = "ecoflow_mqtt.cli:bridge_main"
+ecoflow-read = "ecoflow_mqtt.cli:read_main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ecoflow_mqtt"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "deploy", "config.example.json", "README.md", "LICENSE", "NOTICE"]
+
+[dependency-groups]
+dev = ["ruff>=0.6"]

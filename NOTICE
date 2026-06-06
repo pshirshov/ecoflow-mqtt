@@ -1,0 +1,24 @@
+ecoflow-mqtt
+Copyright 2026 Pavel Shirshov
+
+This product includes software developed as part of the EcoFlow BLE
+reverse-engineering community.
+
+-------------------------------------------------------------------------------
+Vendored component: src/ecoflow_mqtt/eflib/
+-------------------------------------------------------------------------------
+The `eflib` Bluetooth-LE protocol library is vendored, unmodified except for
+its import location, from the Home Assistant integration:
+
+    ha-ef-ble  -  https://github.com/rabits/ha-ef-ble
+    Copyright (c) the ha-ef-ble authors (@rabits and contributors)
+    Licensed under the Apache License, Version 2.0.
+
+Its license is preserved at src/ecoflow_mqtt/eflib/LICENSE.
+
+The protocol was originally reverse-engineered in:
+
+    ef-ble-reverse  -  https://github.com/rabits/ef-ble-reverse
+    Licensed under the Apache License, Version 2.0.
+
+Neither project is affiliated with or endorsed by EcoFlow.

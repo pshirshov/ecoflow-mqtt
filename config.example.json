@@ -1,0 +1,21 @@
+{
+  "address": "AA:BB:CC:DD:EE:FF",
+  "user_id": "YOUR_ECOFLOW_USER_ID",
+  "scan_timeout": 25,
+  "run_seconds": 45,
+  "publish_interval": 2.0,
+  "full_republish_interval": 60,
+  "per_field_topics": true,
+  "log_level": "INFO",
+  "mqtt": {
+    "host": "localhost",
+    "port": 1883,
+    "username": null,
+    "password": null,
+    "base_topic": "ecoflow",
+    "client_id": "ecoflow-bridge",
+    "ha_discovery": true,
+    "discovery_prefix": "homeassistant",
+    "qos": 1
+  }
+}
