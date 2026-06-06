@@ -24,7 +24,28 @@ import paho.mqtt.client as mqtt
 from .ble import find_device, snapshot
 from .eflib import NewDevice, is_unsupported
 from .eflib.connection import ConnectionState
+from .eflib.entity import controls as ctl
+from .eflib.entity.controls import _resolve
 from .fields import infer_meta, label_for
+
+_NUMBER_UNIT = {
+    ctl.power: "W",
+    ctl.current: "A",
+    ctl.voltage: "V",
+    ctl.temperature: "°C",
+    ctl.battery: "%",
+}
+
+
+def number_unit(control) -> str | None:
+    for cls, unit in _NUMBER_UNIT.items():
+        if isinstance(control, cls):
+            return unit
+    return None
+
+
+# static fallback bounds when a control's dynamic min/max can't be resolved yet
+_FALLBACK_BOUNDS = {"W": (0, 1500), "A": (0, 13), "%": (0, 100), "V": (0, 60)}
 
 log = logging.getLogger("ecoflow-mqtt")
 
@@ -52,8 +73,21 @@ class MqttPublisher:
         self.client.max_queued_messages_set(int(mq.get("max_queued_messages", 50000)))
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
+        self.client.on_message = self._on_message
 
         self._online = False
+        self._cmd_suffix = "set"
+        self._command_handler = None  # Callable[[field:str, payload:str], None]
+
+    def set_command_handler(self, handler):
+        """Register a callback invoked (in paho's thread) on `<base>/<field>/set`."""
+        self._command_handler = handler
+
+    def _command_topic_filter(self) -> str:
+        return f"{self.base}/+/{self._cmd_suffix}"
+
+    def command_topic(self, field: str) -> str:
+        return f"{self.base}/{field}/{self._cmd_suffix}"
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
         log.info("MQTT connected to %s:%s (rc=%s)",
@@ -61,6 +95,21 @@ class MqttPublisher:
         # Re-assert current link availability after a broker restart (the LWT
         # may have marked us offline while BLE was still up).
         self.publish_availability(self._online)
+        if self._command_handler is not None:
+            client.subscribe(self._command_topic_filter(), qos=1)
+
+    def _on_message(self, client, userdata, msg):
+        if self._command_handler is None:
+            return
+        parts = msg.topic.split("/")
+        if len(parts) < 3 or parts[-1] != self._cmd_suffix:
+            return
+        field = parts[-2]
+        try:
+            payload = msg.payload.decode().strip()
+        except Exception:  # noqa: BLE001
+            return
+        self._command_handler(field, payload)
 
     def _on_disconnect(self, client, userdata, *args):
         log.warning("MQTT disconnected")
@@ -90,30 +139,49 @@ class MqttPublisher:
         payload = json.dumps(value) if isinstance(value, bool) else str(value)
         self.client.publish(f"{self.base}/{key}", payload, qos=self.qos, retain=True)
 
-    def publish_discovery(self, device, snap: dict[str, Any]):
-        import json
-        prefix = self.mq["discovery_prefix"]
-        dev_block = {
+    def _dev_block(self, device) -> dict[str, Any]:
+        return {
             "identifiers": [f"ecoflow_{self.sn}"],
             "name": getattr(device, "name", f"EcoFlow {self.sn}"),
             "model": device.device,
             "manufacturer": "EcoFlow",
             "serial_number": self.sn,
         }
+
+    def _publish_config(self, component: str, obj_id: str, payload: dict | None):
+        import json
+        topic = f"{self.mq['discovery_prefix']}/{component}/{obj_id}/config"
+        # empty retained payload removes a previously-announced entity
+        body = "" if payload is None else json.dumps(payload)
+        self.client.publish(topic, body, qos=1, retain=True)
+
+    def publish_discovery(self, device, snap: dict[str, Any],
+                          controls_map: dict[str, Any], protected: set[str]):
+        dev_block = self._dev_block(device)
+        base_avail = {
+            "availability_topic": self.avail_topic,
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "device": dev_block,
+            "state_topic": f"{self.base}/state",
+        }
         count = 0
         for key, value in snap.items():
-            meta = infer_meta(key, value)
             obj_id = f"ecoflow_{self.sn}_{key}"
-            topic = f"{prefix}/{meta.component}/{obj_id}/config"
-            payload: dict[str, Any] = {
-                "name": label_for(key, meta),
-                "unique_id": obj_id,
-                "object_id": obj_id,
-                "state_topic": f"{self.base}/state",
-                "availability_topic": self.avail_topic,
-                "payload_available": "online",
-                "payload_not_available": "offline",
-                "device": dev_block,
+            control = controls_map.get(key)
+            if control is not None:
+                # controllable -> switch / number / select (+ clear stale read-only)
+                self._publish_config("sensor", obj_id, None)
+                self._publish_config("binary_sensor", obj_id, None)
+                self._publish_control(device, key, obj_id, control,
+                                      base_avail, protected)
+                count += 1
+                continue
+            # read-only sensor / binary_sensor
+            meta = infer_meta(key, value)
+            payload = {
+                "name": label_for(key, meta), "unique_id": obj_id,
+                "object_id": obj_id, **base_avail,
             }
             if meta.component == "binary_sensor":
                 payload["value_template"] = "{{ 'ON' if value_json.%s else 'OFF' }}" % key
@@ -129,9 +197,51 @@ class MqttPublisher:
                     payload["state_class"] = meta.state_class
             if meta.icon:
                 payload["icon"] = meta.icon
-            self.client.publish(topic, json.dumps(payload), qos=1, retain=True)
+            self._publish_config(meta.component, obj_id, payload)
             count += 1
-        log.info("Published HA discovery for %d entities", count)
+        log.info("Published HA discovery for %d entities (%d controls)",
+                 count, len(controls_map))
+
+    def _publish_control(self, device, key, obj_id, control,
+                         base_avail, protected):
+        meta_label = label_for(key, infer_meta(key, None))
+        payload = {"name": meta_label, "unique_id": obj_id, "object_id": obj_id,
+                   "command_topic": self.command_topic(key), **base_avail}
+        if not getattr(control, "enabled", True):
+            payload["enabled_by_default"] = False
+
+        if isinstance(control, ctl.toggle):
+            component = "switch"
+            payload["value_template"] = "{{ 'ON' if value_json.%s else 'OFF' }}" % key
+            payload["payload_on"] = "ON"
+            payload["payload_off"] = "OFF"
+            payload["state_on"] = "ON"
+            payload["state_off"] = "OFF"
+            if isinstance(control, ctl.outlet):
+                payload["device_class"] = "outlet"
+            if key in protected:
+                # surfaced read+on, but OFF is rejected by the bridge; hint it
+                payload["icon"] = "mdi:lock"
+        elif isinstance(control, ctl.NumberType):
+            component = "number"
+            payload["value_template"] = "{{ value_json.%s | default('') }}" % key
+            unit = number_unit(control)
+            lo = _resolve(control.min, device)
+            hi = _resolve(control.max, device)
+            fb = _FALLBACK_BOUNDS.get(unit or "", (0, 100))
+            payload["min"] = lo if lo is not None else fb[0]
+            payload["max"] = hi if hi is not None else fb[1]
+            payload["step"] = getattr(control, "step", 1) or 1
+            payload["mode"] = "box"
+            if unit:
+                payload["unit_of_measurement"] = unit
+        elif isinstance(control, ctl.select):
+            component = "select"
+            payload["value_template"] = "{{ value_json.%s }}" % key
+            payload["options"] = list(control.options_str)
+        else:
+            return
+        self._publish_config(component, obj_id, payload)
 
 
 class Bridge:
@@ -142,11 +252,17 @@ class Bridge:
         self.pub: MqttPublisher | None = None
         self._discovery_done = False
         self._stop = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._device = None
+        self._controls: dict[str, Any] = {}
+        self._controls_enabled = bool(cfg.get("controls_enabled", True))
+        self._protected = set(cfg.get("protected_outputs", []))
 
     def request_stop(self):
         self._stop.set()
 
     async def run(self):
+        self._loop = asyncio.get_running_loop()
         backoff = self.cfg["reconnect_backoff"]
         attempt = 0
         while not self._stop.is_set():
@@ -206,6 +322,23 @@ class Bridge:
             return False
         log.info("AUTHENTICATED - streaming to MQTT")
 
+        # control surface
+        self._device = device
+        if self._controls_enabled:
+            self._controls = {
+                c.key: c for c in device.get_controls(ctl.ControlType)
+            }
+            log.info("controls available (%d): %s",
+                     len(self._controls), sorted(self._controls))
+            if self._protected:
+                log.info("protected outputs (OFF refused): %s", sorted(self._protected))
+            assert self.pub is not None
+            self.pub.set_command_handler(self._on_command)
+            # subscribe now in case MQTT is already connected (on_connect also subs)
+            self.pub.client.subscribe(self.pub._command_topic_filter(), qos=1)
+        else:
+            self._controls = {}
+
         publisher = asyncio.create_task(self._publish_loop(device))
         watcher = asyncio.create_task(self._watch_link(device))
         stopper = asyncio.create_task(self._stop.wait())
@@ -214,6 +347,7 @@ class Bridge:
         )
         for t in pending:
             t.cancel()
+        self._device = None  # stop accepting commands until re-authenticated
         with contextlib.suppress(Exception):
             await device.disconnect()
         return True
@@ -227,6 +361,46 @@ class Bridge:
             ):
                 log.warning("link terminal: %s -> re-scan", state)
                 return
+
+    def _on_command(self, field: str, payload: str):
+        """Invoked in paho's network thread; hop onto the asyncio loop."""
+        loop = self._loop
+        if loop is None or self._device is None:
+            return
+        asyncio.run_coroutine_threadsafe(
+            self._apply_control(field, payload), loop
+        )
+
+    async def _apply_control(self, field: str, payload: str):
+        control = self._controls.get(field)
+        device = self._device
+        if control is None or device is None:
+            log.warning("ignoring command for unknown control %r", field)
+            return
+        try:
+            if isinstance(control, ctl.toggle):
+                on = payload.strip().lower() in ("on", "true", "1", "yes", "open")
+                if not on and field in self._protected:
+                    log.warning("REFUSED: turning OFF protected output %r "
+                                "(would cut the bridge's own power)", field)
+                    # re-assert true state so HA doesn't show a phantom OFF
+                    assert self.pub is not None
+                    self.pub.publish_field(field, device.get_value(field))
+                    return
+                await control.enable_func(device, on)
+                log.info("control %s -> %s", field, "ON" if on else "OFF")
+            elif isinstance(control, ctl.NumberType):
+                value = float(payload)
+                await control.set_value_func(device, value)
+                log.info("control %s -> %s", field, value)
+            elif isinstance(control, ctl.select):
+                await control.set_value_func(device, payload.strip())
+                log.info("control %s -> %r", field, payload.strip())
+            else:
+                log.warning("control %s has unsupported type %s",
+                            field, type(control).__name__)
+        except Exception:  # noqa: BLE001
+            log.exception("failed to apply control %s <- %r", field, payload)
 
     async def _publish_loop(self, device):
         interval = self.cfg["publish_interval"]
@@ -242,7 +416,8 @@ class Bridge:
                     continue
                 assert self.pub is not None
                 if self.cfg["mqtt"]["ha_discovery"] and not self._discovery_done:
-                    self.pub.publish_discovery(device, snap)
+                    self.pub.publish_discovery(device, snap, self._controls,
+                                               self._protected)
                     self._discovery_done = True
 
                 now = time.monotonic()

@@ -7,6 +7,8 @@
   "full_republish_interval": 60,
   "per_field_topics": true,
   "log_level": "INFO",
+  "controls_enabled": true,
+  "protected_outputs": ["usb_ports"],
   "mqtt": {
     "host": "localhost",
     "port": 1883,

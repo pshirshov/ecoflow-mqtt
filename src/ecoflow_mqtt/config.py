@@ -50,6 +50,13 @@ def load_config(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     cfg.setdefault("per_field_topics", True)
     cfg.setdefault("log_level", "INFO")
 
+    # Control surface (write commands over MQTT). `protected_outputs` are output
+    # switches the bridge will REFUSE to turn off - guards e.g. the USB output
+    # that powers the Pi itself, so neither an automation nor an accidental tap
+    # in HA can strand the bridge.
+    cfg.setdefault("controls_enabled", True)
+    cfg.setdefault("protected_outputs", ["usb_ports"])
+
     mq = cfg.setdefault("mqtt", {})
     mq.setdefault("host", "localhost")
     mq.setdefault("port", 1883)

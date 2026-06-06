@@ -57,16 +57,41 @@ PY
 
 ## MQTT interface
 
-| Topic | Payload | Retained |
-|---|---|---|
-| `ecoflow/<SN>/availability` | `online` / `offline` (also the LWT) | yes |
-| `ecoflow/<SN>/state` | full JSON snapshot of all readings | yes |
-| `ecoflow/<SN>/<field>` | individual value (e.g. `battery_level` → `59.8`) | yes |
-| `homeassistant/{sensor,binary_sensor}/ecoflow_<SN>_<field>/config` | HA discovery | yes |
+| Topic | Direction | Payload | Retained |
+|---|---|---|---|
+| `ecoflow/<SN>/availability` | read | `online` / `offline` (also the LWT) | yes |
+| `ecoflow/<SN>/state` | read | full JSON snapshot of all readings | yes |
+| `ecoflow/<SN>/<field>` | read | individual value (e.g. `battery_level` → `59.8`) | yes |
+| `ecoflow/<SN>/<field>/set` | **write** | new value for a controllable field | — |
+| `homeassistant/{sensor,binary_sensor,switch,number,select}/ecoflow_<SN>_<field>/config` | read | HA discovery | yes |
 
 39 readings: `battery_level`, `input_power`/`output_power`, AC/DC/USB/solar/12V
 powers, `cell_temperature`, `remaining_time_charging/discharging`, port on/off
 states, `error_code`, and more. Home Assistant auto-discovers them.
+
+### Controls (write)
+
+Publish to `ecoflow/<SN>/<field>/set` (Home Assistant does this automatically via
+the discovered `switch`/`number` entities):
+
+| Field | Entity | Command payload |
+|---|---|---|
+| `ac_ports` | switch | `ON` / `OFF` — AC output |
+| `usb_ports` | switch | `ON` / `OFF` — USB output (**protected by default**) |
+| `dc_12v_port` | switch | `ON` / `OFF` — 12V DC output |
+| `ac_charging_speed` | number (W) | e.g. `600` |
+| `battery_charge_limit_min` / `_max` | number (%) | e.g. `20` / `90` |
+| `energy_backup_battery_level` | number (%) | e.g. `50` |
+| `dc_charging_max_amps` / `_2` | number (A) | e.g. `8` |
+| `energy_backup`, `energy_strategy_*`, `disable_grid_bypass` | switch | `ON` / `OFF` |
+
+**Safety — `protected_outputs`:** any output switch listed in `protected_outputs`
+(default `["usb_ports"]`) will **never be turned OFF** by the bridge — an `OFF`
+command is refused and the real state re-published. This exists because the Pi is
+often powered from the EcoFlow's own USB output; without the guard, an automation
+or a stray tap in HA could cut the bridge's own power and strand it. Put whichever
+output powers your Pi in this list (or, better, power the Pi from a source you
+won't be switching). Set `"controls_enabled": false` to expose read-only sensors.
 
 ## Deploy as a service (Raspberry Pi)
 
