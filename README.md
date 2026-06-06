@@ -120,6 +120,21 @@ Set `remote_password`, pick a mode, then `sudo systemctl restart mosquitto`:
 - **Latest-only** (`topic … out 0`): drops in-outage samples; fresh values resume
   within ~2s of reconnect; the retained copy gives late subscribers the last value.
 
+## Field hardening (SD card / power cuts)
+
+`deploy/field-hardening.sh` (optional, run once with `sudo`) reduces SD-card wear
+and power-cut risk for an unattended box: turns **mosquitto persistence off** (no
+periodic retained-DB writes — the bridge re-announces discovery + state on every
+reconnect, so nothing is lost) and sends **journald logs to RAM** (`Storage=volatile`).
+It also contains a commented block to enable the hardware **watchdog** (auto-reboot
+on a post-brownout hang). The base Raspberry Pi OS already does the important bits
+(ext4 journaling, `fsck.repair=yes`, `noatime`, no swap).
+
+> Tip: power the Pi from a source you won't be switching (wall adapter / the AC
+> outlet), not the EcoFlow USB output — otherwise toggling that output power-cycles
+> the Pi. The `protected_outputs` guard prevents the bridge from doing this, but a
+> separate supply removes the risk entirely.
+
 ## Notes / caveats
 
 - Only one BLE central can hold the EcoFlow at a time — don't run the EcoFlow

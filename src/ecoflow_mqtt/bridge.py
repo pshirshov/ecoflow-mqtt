@@ -76,6 +76,10 @@ class MqttPublisher:
         self.client.on_message = self._on_message
 
         self._online = False
+        # Set on every (re)connect: ask the publish loop to re-announce discovery
+        # and a full state snapshot. Needed because with broker persistence off,
+        # a mosquitto restart drops all retained messages.
+        self.rediscover = False
         self._cmd_suffix = "set"
         self._command_handler = None  # Callable[[field:str, payload:str], None]
 
@@ -95,6 +99,7 @@ class MqttPublisher:
         # Re-assert current link availability after a broker restart (the LWT
         # may have marked us offline while BLE was still up).
         self.publish_availability(self._online)
+        self.rediscover = True  # broker may have lost retained state (persistence off)
         if self._command_handler is not None:
             client.subscribe(self._command_topic_filter(), qos=1)
 
@@ -411,10 +416,16 @@ class Bridge:
         while True:
             await asyncio.sleep(interval)
             try:
+                assert self.pub is not None
+                if self.pub.rediscover:
+                    # (re)connected to a broker that may have dropped retained
+                    # state -> re-announce discovery and push a full snapshot
+                    self.pub.rediscover = False
+                    self._discovery_done = False
+                    last = {}
                 snap = snapshot(device)
                 if not snap:
                     continue
-                assert self.pub is not None
                 if self.cfg["mqtt"]["ha_discovery"] and not self._discovery_done:
                     self.pub.publish_discovery(device, snap, self._controls,
                                                self._protected)
