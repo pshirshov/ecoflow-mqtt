@@ -85,6 +85,18 @@ the discovered `switch`/`number` entities):
 | `dc_charging_max_amps` / `_2` | number (A) | e.g. `8` |
 | `energy_backup`, `energy_strategy_*`, `disable_grid_bypass` | switch | `ON` / `OFF` |
 
+**Number bounds — `control_bounds`:** some limits are only known to the cloud and
+never sent over BLE (notably the DC-input current ceiling `pv_chg_amp_max`), so the
+bridge can't resolve a dynamic max and falls back to a generic one that may exceed
+what the unit accepts. Pin the real value (the one the app shows) per field:
+
+```json
+"control_bounds": {
+  "dc_charging_max_amps":   {"max": 8},
+  "dc_charging_max_amps_2": {"max": 8}
+}
+```
+
 **Safety — `protected_outputs`:** any output switch listed in `protected_outputs`
 (default `["usb_ports"]`) will **never be turned OFF** by the bridge — an `OFF`
 command is refused and the real state re-published. This exists because the Pi is
@@ -142,6 +154,14 @@ on a post-brownout hang). The base Raspberry Pi OS already does the important bi
 - The LAN broker allows anonymous connections (simple for an isolated field
   network). Add a `password_file`/TLS if the network isn't trusted.
 - Requires Python ≥ 3.12 (the vendored `eflib` uses PEP 695 syntax).
+- **No cumulative energy totals over BLE.** The unit transmits only *instantaneous*
+  power (W); it sends no watt-hour counter in any BLE message (verified against the
+  full field set it emits). The app's "generated today / total kWh" figures are
+  integrated in EcoFlow's cloud from the streamed power. Offline, reconstruct them
+  by integrating a power sensor — e.g. a Home Assistant `integration` (Riemann sum)
+  sensor on `solar_input_power` plus a `utility_meter` with `cycle: daily`.
+- `debug_raw: true` logs every decoded message and raw BLE frame to the journal
+  (`RAWMSG`/`RAWPKT`) for protocol spelunking. Heavy; leave off in normal use.
 
 ## License
 

@@ -49,6 +49,11 @@ def load_config(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     cfg.setdefault("reconnect_backoff", [5, 10, 20, 30])
     cfg.setdefault("per_field_topics", True)
     cfg.setdefault("log_level", "INFO")
+    # Debug: log every decoded protobuf message and every raw BLE frame to the
+    # journal. Used to hunt for fields eflib doesn't map (e.g. cumulative energy
+    # counters) and frames data_parse ignores. Heavy + may include handshake
+    # bytes; leave off in normal operation.
+    cfg.setdefault("debug_raw", False)
 
     # Control surface (write commands over MQTT). `protected_outputs` are output
     # switches the bridge will REFUSE to turn off - guards e.g. the USB output
@@ -56,6 +61,11 @@ def load_config(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     # in HA can strand the bridge.
     cfg.setdefault("controls_enabled", True)
     cfg.setdefault("protected_outputs", ["usb_ports"])
+    # Per-field number-bound overrides for HA discovery, e.g.
+    #   {"dc_charging_max_amps": {"max": 8}, "dc_charging_max_amps_2": {"max": 8}}
+    # Needed when the device's real limit is never sent over BLE (only the cloud
+    # knows it) so the generic fallback would let HA offer out-of-range values.
+    cfg.setdefault("control_bounds", {})
 
     mq = cfg.setdefault("mqtt", {})
     mq.setdefault("host", "localhost")

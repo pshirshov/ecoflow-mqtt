@@ -50,6 +50,38 @@ _FALLBACK_BOUNDS = {"W": (0, 1500), "A": (0, 13), "%": (0, 100), "V": (0, 60)}
 log = logging.getLogger("ecoflow-mqtt")
 
 
+def _install_raw_capture(device) -> None:
+    """Debug-only: log every decoded protobuf message and every raw BLE frame.
+
+    Enabled by config `debug_raw`. `on_message_processed` fires for each message
+    eflib decodes (the partial `DisplayPropertyUpload` deltas), so an unmapped
+    counter shows up by name; `on_packet_parsed` fires for *every* frame,
+    including the ones `data_parse` silently drops, captured as hex for offline
+    decoding. Greppable single-line prefixes: `RAWMSG` / `RAWPKT`.
+    """
+    from google.protobuf import text_format
+
+    def on_msg(msg) -> None:
+        try:
+            txt = text_format.MessageToString(msg, as_one_line=True)
+        except Exception:  # noqa: BLE001
+            txt = repr(msg)
+        log.info("RAWMSG t=%.3f %s | %s", time.time(), msg.DESCRIPTOR.name, txt)
+
+    def on_pkt(pkt) -> None:
+        try:
+            log.info(
+                "RAWPKT t=%.3f src=0x%02x cmdset=0x%02x cmdid=0x%02x len=%d hex=%s",
+                time.time(), pkt.src, pkt.cmd_set, pkt.cmd_id,
+                len(pkt.payload), pkt.payload.hex(),
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("RAWPKT log failed")
+
+    device.on_message_processed(on_msg)
+    device.on_packet_parsed(on_pkt)
+
+
 class MqttPublisher:
     def __init__(self, cfg: dict[str, Any], sn: str):
         mq = cfg["mqtt"]
@@ -234,9 +266,21 @@ class MqttPublisher:
             lo = _resolve(control.min, device)
             hi = _resolve(control.max, device)
             fb = _FALLBACK_BOUNDS.get(unit or "", (0, 100))
-            payload["min"] = lo if lo is not None else fb[0]
-            payload["max"] = hi if hi is not None else fb[1]
-            payload["step"] = getattr(control, "step", 1) or 1
+            lo = lo if lo is not None else fb[0]
+            hi = hi if hi is not None else fb[1]
+            step = getattr(control, "step", 1) or 1
+            # Some bounds are only knowable from the cloud and never arrive over
+            # BLE (e.g. the DC-input current ceiling `pv_chg_amp_max`), so the
+            # dynamic max stays unresolved and we fall back to a generic limit
+            # that can exceed what the unit accepts. A per-field `control_bounds`
+            # override lets the operator pin the real value shown in the app.
+            ov = (self.cfg.get("control_bounds") or {}).get(key, {})
+            lo = ov.get("min", lo)
+            hi = ov.get("max", hi)
+            step = ov.get("step", step)
+            payload["min"] = lo
+            payload["max"] = hi
+            payload["step"] = step
             payload["mode"] = "box"
             if unit:
                 payload["unit_of_measurement"] = unit
@@ -317,6 +361,11 @@ class Bridge:
                 self.pub.publish_availability(False)
 
         device.on_connection_state_change(on_state)
+
+        if self.cfg.get("debug_raw"):
+            _install_raw_capture(device)
+            log.info("RAW CAPTURE ENABLED (debug_raw): logging all BLE frames + "
+                     "decoded messages to the journal")
 
         await device.connect(user_id=self.user_id)
         state, exc = await device.wait_until_authenticated_or_error(return_exc=True)

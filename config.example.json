@@ -9,6 +9,11 @@
   "log_level": "INFO",
   "controls_enabled": true,
   "protected_outputs": ["usb_ports"],
+  "control_bounds": {
+    "dc_charging_max_amps": {"max": 8},
+    "dc_charging_max_amps_2": {"max": 8}
+  },
+  "debug_raw": false,
   "mqtt": {
     "host": "localhost",
     "port": 1883,
