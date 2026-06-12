@@ -1,3 +1,4 @@
+docs/
 # Python
 __pycache__/
 *.py[cod]
@@ -19,3 +20,8 @@ bridge.log
 .idea/
 .vscode/
 .DS_Store
+.codegraph/
+
+# nix
+result
+result-*
