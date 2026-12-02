@@ -11,6 +11,7 @@ The `eflib` Bluetooth-LE protocol library is vendored, unmodified except for
 its import location, from the Home Assistant integration:
 
     ha-ef-ble  -  https://github.com/rabits/ha-ef-ble
+    Pinned to  -  tag v1.3.2 (commit 81c91a0a9f4abc395fe2e190771af95642dae4a9)
     Copyright (c) the ha-ef-ble authors (@rabits and contributors)
     Licensed under the Apache License, Version 2.0.
 

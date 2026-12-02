@@ -63,7 +63,7 @@ buildPythonApplication {
 
   meta = {
     description = "Stream EcoFlow Delta 3 Plus readings to MQTT over Bluetooth LE, fully offline";
-    homepage = "https://github.com/7mind/ecoflow-mqtt";
+    homepage = "https://github.com/pshirshov/ecoflow-mqtt";
     license = lib.licenses.asl20;
     mainProgram = "ecoflow-mqtt";
     platforms = lib.platforms.linux;

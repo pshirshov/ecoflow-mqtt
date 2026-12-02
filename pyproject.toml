@@ -29,8 +29,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/7mind/ecoflow-mqtt"
-Issues = "https://github.com/7mind/ecoflow-mqtt/issues"
+Homepage = "https://github.com/pshirshov/ecoflow-mqtt"
+Issues = "https://github.com/pshirshov/ecoflow-mqtt/issues"
 
 [project.scripts]
 ecoflow-mqtt = "ecoflow_mqtt.cli:bridge_main"
